@@ -1,15 +1,10 @@
 
 package edu.gcu.cst239.vatala.dominic.milestone_app.network;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -17,18 +12,21 @@ import java.nio.file.StandardCopyOption;
 import edu.gcu.cst239.vatala.dominic.milestone_app.services.FileService;
 import edu.gcu.cst239.vatala.dominic.milestone_app.services.InventoryManager;
 import edu.gcu.cst239.vatala.dominic.milestone_app.services.InventoryService;
-import edu.gcu.cst239.vatala.dominic.milestone_app.services.ProductCommandService;
 
 /**
- * Runs the networked Product Store server.
- * Handles one connected client at a time.
+ * Runs the threaded networked Product Store server.
+ * Accepts multiple clients and starts a separate worker
+ * thread for each connected client.
+ *
+ * All workers share the same InventoryService.
  */
 public final class ProductStoreServer {
 
+    /** Default TCP port for the Product Store server. */
     public static final int DEFAULT_PORT = 5050;
 
     private ProductStoreServer() {
-        // Utility class.
+        // Prevents creating instances of this utility class.
     }
 
     /**
@@ -40,12 +38,11 @@ public final class ProductStoreServer {
         try {
             int port = getPort(args);
 
+            // Create one inventory service shared by all clients.
             InventoryService inventory = loadInventory();
 
-            ProductCommandService commands =
-                    new ProductCommandService(inventory);
-
-            startServer(port, commands);
+            // Start the threaded server.
+            startServer(port, inventory);
 
         } catch (IOException | IllegalArgumentException exception) {
             System.err.println(
@@ -55,66 +52,49 @@ public final class ProductStoreServer {
     }
 
     /**
-     * Accepts clients one at a time and processes their commands.
+     * Starts a threaded TCP server for the Product Store.
+     * Each accepted client receives its own worker thread.
      *
-     * @param port TCP port
-     * @param commands service that processes requests
+     * @param port TCP port used by the server
+     * @param inventoryService shared inventory for all clients
      * @throws IOException if the server cannot listen
      */
     public static void startServer(
-            int port, ProductCommandService commands)
-            throws IOException {
+            int port,
+            InventoryService inventoryService) throws IOException {
 
         try (ServerSocket server = new ServerSocket(port)) {
+
+            System.out.println(
+                    "Dominic Vatala - Threaded Product Store Server");
 
             System.out.println(
                     "Product Store server listening on port " + port);
 
             while (true) {
 
-                try (Socket client = server.accept();
-                     BufferedReader input = new BufferedReader(
-                             new InputStreamReader(
-                                     client.getInputStream(),
-                                     StandardCharsets.UTF_8));
-                     BufferedWriter output = new BufferedWriter(
-                             new OutputStreamWriter(
-                                     client.getOutputStream(),
-                                     StandardCharsets.UTF_8))) {
+                // Accept a new client connection.
+                Socket client = server.accept();
 
-                    System.out.println("Client connected.");
+                // Create a worker using the shared inventory.
+                ProductStoreServerWorker worker =
+                        new ProductStoreServerWorker(
+                                client, inventoryService);
 
-                    String command;
+                // Give each client its own thread.
+                Thread clientThread = new Thread(worker);
 
-                    while ((command = input.readLine()) != null) {
-
-                        if (command.trim().equals(".")) {
-                            break;
-                        }
-
-                        String response = commands.execute(command);
-
-                        output.write(response);
-                        output.newLine();
-                        output.flush();
-                    }
-
-                    System.out.println("Client disconnected.");
-
-                } catch (IOException exception) {
-                    System.err.println(
-                            "Client error: " + exception.getMessage());
-                }
+                // Start the worker and accept the next client.
+                clientThread.start();
             }
         }
     }
 
     /**
-     * Loads the Product Store JSON resources into the existing
-     * InventoryManager. This also works from a packaged JAR.
+     * Loads the packaged JSON data into one shared inventory.
      *
-     * @return the shared inventory service
-     * @throws IOException if JSON resources cannot be loaded
+     * @return the InventoryService used by all workers
+     * @throws IOException if the JSON resources cannot be loaded
      */
     private static InventoryService loadInventory()
             throws IOException {
@@ -138,19 +118,20 @@ public final class ProductStoreServer {
                         files.loadInventoryItems(10));
 
         System.out.println(
-                "Loaded " +
-                inventory.getAllInventoryItems().size() +
-                " products from JSON.");
+                "Loaded "
+                + inventory.getAllInventoryItems().size()
+                + " products from JSON.");
 
         return inventory;
     }
 
     /**
-     * Copies a packaged JSON resource to a temporary file.
+     * Copies a JSON resource from the executable JAR
+     * into a temporary file for FileService.
      *
-     * @param name JSON resource name
-     * @param destination temporary file path
-     * @throws IOException if the resource is missing or unreadable
+     * @param name JSON resource filename
+     * @param destination destination file path
+     * @throws IOException if the resource cannot be read
      */
     private static void copyResource(
             String name, Path destination) throws IOException {
@@ -174,10 +155,10 @@ public final class ProductStoreServer {
     }
 
     /**
-     * Reads the optional port argument.
+     * Validates the optional server port argument.
      *
      * @param args command-line arguments
-     * @return valid TCP port
+     * @return a valid TCP port
      */
     private static int getPort(String[] args) {
 

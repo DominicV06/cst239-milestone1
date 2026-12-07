@@ -1,150 +1,181 @@
+
 package edu.gcu.cst239.vatala.dominic.milestone_app.services;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Comparator;
 
 import edu.gcu.cst239.vatala.dominic.milestone_app.models.InventoryItem;
 import edu.gcu.cst239.vatala.dominic.milestone_app.models.Product;
 
 /**
- * Manages the inventory for a technology-accessories store.
- * The manager owns the inventory collection and provides
- * inventory query and management operations.
+ * Manages the shared Product Store inventory.
+ * Inventory operations are synchronized so multiple
+ * client threads can access the same inventory safely.
  *
  * @author Dominic Vatala
- * @version 1.0
+ * @version 2.0
  */
 public class InventoryManager implements InventoryService {
 
     private final List<InventoryItem> inventory;
-    
-/**
- * Creates the inventory manager using products loaded
- * from the JSON data files.
- */
-public InventoryManager() {
-    try {
-        FileService fileService = new FileService();
-
-        inventory = new ArrayList<>(
-                fileService.loadInventoryItems(10)
-        );
-
-        System.out.println(
-                "Loaded " + inventory.size()
-                + " products from JSON."
-        );
-
-    } catch (java.io.IOException exception) {
-        throw new IllegalStateException(
-                "Unable to load product data from JSON.",
-                exception
-        );
-    }
-}
-   
-/**
- * Creates an inventory manager using a provided collection of items.
- * Copies the collection so each manager has its own inventory list.
- *
- * @param initialInventory the items used to initialize the inventory
- * @throws IllegalArgumentException if initialInventory is null
- */
-public InventoryManager(List<InventoryItem> initialInventory) {
-    if (initialInventory == null) {
-        throw new IllegalArgumentException("Initial inventory cannot be null.");
-    }
-
-    this.inventory = new ArrayList<>(initialInventory);
-}
 
     /**
-     * Returns a read-only copy of the current inventory.
-     *
-     * @return all inventory items
+     * Creates the inventory using the existing JSON files.
      */
-    @Override
-    public List<InventoryItem> getAllInventoryItems() {
-        return List.copyOf(inventory);
+    public InventoryManager() {
+        try {
+            FileService fileService = new FileService();
+
+            inventory = new ArrayList<>();
+
+            for (InventoryItem item :
+                    fileService.loadInventoryItems(10)) {
+                inventory.add(copyItem(item));
+            }
+
+            System.out.println(
+                    "Loaded " + inventory.size()
+                    + " products from JSON.");
+
+        } catch (java.io.IOException exception) {
+            throw new IllegalStateException(
+                    "Unable to load product data from JSON.",
+                    exception);
+        }
     }
 
-        /**
-     * Returns a copy of the inventory sorted by product name.
-     * The original inventory order is not changed.
+    /**
+     * Creates an inventory using provided test data.
+     * Copies each item to protect the internal collection.
      *
-     * @return inventory items sorted by product name
+     * @param initialInventory the starting inventory
+     */
+    public InventoryManager(List<InventoryItem> initialInventory) {
+
+        if (initialInventory == null) {
+            throw new IllegalArgumentException(
+                    "Initial inventory cannot be null.");
+        }
+
+        inventory = new ArrayList<>();
+
+        for (InventoryItem item : initialInventory) {
+            inventory.add(copyItem(item));
+        }
+    }
+
+    /**
+     * Creates a separate inventory item so callers cannot
+     * change the internal quantity through a returned object.
+     *
+     * @param item the original inventory item
+     * @return an independent inventory item
+     */
+    private InventoryItem copyItem(InventoryItem item) {
+        if (item == null) {
+            throw new IllegalArgumentException(
+                    "Inventory item cannot be null.");
+        }
+
+        return new InventoryItem(
+                item.getProduct(),
+                item.getQuantityInStock());
+    }
+
+    /**
+     * Returns an immutable list of independent inventory items.
+     *
+     * @return a snapshot of the current inventory
      */
     @Override
-    public List<InventoryItem> getInventoryItemsSortedByName() {
+    public synchronized List<InventoryItem> getAllInventoryItems() {
 
-        List<InventoryItem> sortedInventory =
-                new ArrayList<>(inventory);
+        List<InventoryItem> copies = new ArrayList<>();
 
-        sortedInventory.sort(
+        for (InventoryItem item : inventory) {
+            copies.add(copyItem(item));
+        }
+
+        return List.copyOf(copies);
+    }
+
+    /**
+     * Returns inventory sorted alphabetically by product name.
+     *
+     * @return a sorted inventory snapshot
+     */
+    @Override
+    public synchronized List<InventoryItem>
+            getInventoryItemsSortedByName() {
+
+        List<InventoryItem> sorted =
+                new ArrayList<>(getAllInventoryItems());
+
+        sorted.sort(
                 Comparator.comparing(
                         item -> item.getProduct()
                                 .getName()
                                 .toLowerCase(Locale.ROOT)));
 
-        return List.copyOf(sortedInventory);
+        return List.copyOf(sorted);
     }
 
     /**
-     * Returns a copy of the inventory sorted by manufacture date.
-     * The original inventory order is not changed.
+     * Returns inventory sorted by manufacture date.
      *
-     * @return inventory items sorted by manufacture date
+     * @return a sorted inventory snapshot
      */
     @Override
-    public List<InventoryItem> getInventoryItemsSortedByDate() {
+    public synchronized List<InventoryItem>
+            getInventoryItemsSortedByDate() {
 
-        List<InventoryItem> sortedInventory =
-                new ArrayList<>(inventory);
+        List<InventoryItem> sorted =
+                new ArrayList<>(getAllInventoryItems());
 
-        sortedInventory.sort(
+        sorted.sort(
                 Comparator.comparing(
                         item -> item.getProduct()
                                 .getDateOfManufacture()));
 
-        return List.copyOf(sortedInventory);
+        return List.copyOf(sorted);
     }
 
     /**
-     * Returns a copy of the inventory sorted by product price.
-     * The original inventory order is not changed.
+     * Returns inventory sorted by product price.
      *
-     * @return inventory items sorted by product price
+     * @return a sorted inventory snapshot
      */
     @Override
-    public List<InventoryItem> getInventoryItemsSortedByPrice() {
+    public synchronized List<InventoryItem>
+            getInventoryItemsSortedByPrice() {
 
-        List<InventoryItem> sortedInventory =
-                new ArrayList<>(inventory);
+        List<InventoryItem> sorted =
+                new ArrayList<>(getAllInventoryItems());
 
-        sortedInventory.sort(
+        sorted.sort(
                 Comparator.comparingDouble(
                         item -> item.getProduct()
                                 .getPrice()));
 
-        return List.copyOf(sortedInventory);
+        return List.copyOf(sorted);
     }
-    
 
     /**
-     * Finds an inventory item by its product identifier.
+     * Finds an inventory item by its product ID.
      *
-     * @param productId the product identifier
-     * @return the matching inventory item, or null if not found
+     * @param productId the requested product ID
+     * @return an independent copy, or null if not found
      */
     @Override
-    public InventoryItem getInventoryItemByProductId(int productId) {
+    public synchronized InventoryItem
+            getInventoryItemByProductId(int productId) {
 
         for (InventoryItem item : inventory) {
+
             if (item.getProduct().getId() == productId) {
-                return item;
+                return copyItem(item);
             }
         }
 
@@ -152,202 +183,184 @@ public InventoryManager(List<InventoryItem> initialInventory) {
     }
 
     /**
-     * Searches inventory using all or part of a product name.
-     * Matching is case-insensitive.
+     * Searches inventory names without regard to case.
      *
-     * @param searchTerm all or part of a product name
-     * @return every matching inventory item
+     * @param searchTerm product name or partial name
+     * @return matching inventory item copies
      */
     @Override
-    public List<InventoryItem> searchProductsByName(String searchTerm) {
+    public synchronized List<InventoryItem>
+            searchProductsByName(String searchTerm) {
 
         if (searchTerm == null || searchTerm.isBlank()) {
             return List.of();
         }
 
-        String normalizedTerm =
+        String normalized =
                 searchTerm.trim().toLowerCase(Locale.ROOT);
 
         List<InventoryItem> matches = new ArrayList<>();
 
         for (InventoryItem item : inventory) {
 
-            String productName =
-                    item.getProduct().getName();
+            if (item.getProduct().getName()
+                    .toLowerCase(Locale.ROOT)
+                    .contains(normalized)) {
 
-            if (productName.toLowerCase(Locale.ROOT)
-                    .contains(normalizedTerm)) {
-
-                matches.add(item);
+                matches.add(copyItem(item));
             }
         }
 
-        return matches;
+        return List.copyOf(matches);
     }
 
     /**
-     * Searches inventory using all or part of a product description.
-     * Matching is case-insensitive.
+     * Searches inventory descriptions without regard to case.
      *
-     * @param searchTerm all or part of a product description
-     * @return every matching inventory item
+     * @param searchTerm product description or partial text
+     * @return matching inventory item copies
      */
     @Override
-    public List<InventoryItem> searchProductsByDescription(
-            String searchTerm) {
+    public synchronized List<InventoryItem>
+            searchProductsByDescription(String searchTerm) {
 
         if (searchTerm == null || searchTerm.isBlank()) {
             return List.of();
         }
 
-        String normalizedTerm =
+        String normalized =
                 searchTerm.trim().toLowerCase(Locale.ROOT);
 
         List<InventoryItem> matches = new ArrayList<>();
 
         for (InventoryItem item : inventory) {
 
-            String description =
-                    item.getProduct().getDescription();
+            if (item.getProduct().getDescription()
+                    .toLowerCase(Locale.ROOT)
+                    .contains(normalized)) {
 
-            if (description.toLowerCase(Locale.ROOT)
-                    .contains(normalizedTerm)) {
-
-                matches.add(item);
+                matches.add(copyItem(item));
             }
         }
 
-        return matches;
+        return List.copyOf(matches);
     }
-
-   /**
- * Adds a new inventory item when its product identifier
- * does not already exist.
- *
- * @param item the inventory item to add
- * @return true if the item was added, otherwise false
- */
-@Override
-public boolean addInventoryItem(InventoryItem item) {
-
-    if (item == null || item.getProduct() == null) {
-        return false;
-    }
-
-    if (getInventoryItemByProductId(
-            item.getProduct().getId()) != null) {
-
-        return false;
-    }
-
-    return inventory.add(item);
-}
 
     /**
- * Replaces the product information for an existing
- * inventory item while preserving its quantity.
- *
- * @param updatedProduct the updated product
- * @return true if the product was updated, otherwise false
- */
-@Override
-public boolean updateProduct(Product updatedProduct) {
+     * Adds an item if its product ID is not already present.
+     *
+     * @param item inventory item to add
+     * @return true if successfully added
+     */
+    @Override
+    public synchronized boolean addInventoryItem(InventoryItem item) {
 
-    if (updatedProduct == null) {
-        return false;
-    }
-
-    for (int index = 0; index < inventory.size(); index++) {
-
-        InventoryItem currentItem =
-                inventory.get(index);
-
-        if (currentItem.getProduct().getId()
-                == updatedProduct.getId()) {
-
-            InventoryItem updatedItem =
-                    new InventoryItem(
-                            updatedProduct,
-                            currentItem.getQuantityInStock());
-
-            inventory.set(index, updatedItem);
-
-            return true;
+        if (item == null || item.getProduct() == null) {
+            return false;
         }
+
+        if (getInventoryItemByProductId(
+                item.getProduct().getId()) != null) {
+            return false;
+        }
+
+        return inventory.add(copyItem(item));
     }
-
-    return false;
-}
-
 
     /**
- * Changes the quantity of an existing inventory item.
- *
- * @param productId the product identifier
- * @param quantityInStock the new inventory quantity
- * @return true if the quantity was updated, otherwise false
- */
-@Override
-public boolean updateQuantity(
-        int productId,
-        int quantityInStock) {
+     * Updates product information while preserving stock.
+     *
+     * @param updatedProduct updated product
+     * @return true if the product was updated
+     */
+    @Override
+    public synchronized boolean updateProduct(Product updatedProduct) {
 
-    if (quantityInStock < 0) {
+        if (updatedProduct == null) {
+            return false;
+        }
+
+        for (int i = 0; i < inventory.size(); i++) {
+
+            InventoryItem current = inventory.get(i);
+
+            if (current.getProduct().getId()
+                    == updatedProduct.getId()) {
+
+                inventory.set(
+                        i,
+                        new InventoryItem(
+                                updatedProduct,
+                                current.getQuantityInStock()));
+
+                return true;
+            }
+        }
+
         return false;
     }
-
-    InventoryItem item =
-            getInventoryItemByProductId(productId);
-
-    if (item == null) {
-        return false;
-    }
-
-    int currentQuantity =
-            item.getQuantityInStock();
-
-    if (quantityInStock == currentQuantity) {
-        return true;
-    }
-
-    if (quantityInStock > currentQuantity) {
-
-        item.increaseQuantity(
-                quantityInStock - currentQuantity);
-
-        return true;
-    }
-
-    return item.decreaseQuantity(
-            currentQuantity - quantityInStock);
-}
-
-
-   /**
- * Removes an inventory item using its product identifier.
- *
- * @param productId the product identifier
- * @return true if the item was removed, otherwise false
- */
-@Override
-public boolean removeProductById(int productId) {
-
-    InventoryItem item =
-            getInventoryItemByProductId(productId);
-
-    if (item == null) {
-        return false;
-    }
-
-    return inventory.remove(item);
-}
-
 
     /**
- * Removes every inventory item.
- */
-@Override
-public void clearInventory() {
-    inventory.clear();
-}
+     * Changes the quantity of an existing product.
+     *
+     * @param productId the product ID
+     * @param quantityInStock the new quantity
+     * @return true if the quantity was updated
+     */
+    @Override
+    public synchronized boolean updateQuantity(
+            int productId, int quantityInStock) {
+
+        if (quantityInStock < 0) {
+            return false;
+        }
+
+        for (int i = 0; i < inventory.size(); i++) {
+
+            InventoryItem current = inventory.get(i);
+
+            if (current.getProduct().getId() == productId) {
+
+                inventory.set(
+                        i,
+                        new InventoryItem(
+                                current.getProduct(),
+                                quantityInStock));
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Removes an inventory item by product ID.
+     *
+     * @param productId the ID to remove
+     * @return true if the item was removed
+     */
+    @Override
+    public synchronized boolean removeProductById(int productId) {
+
+        for (int i = 0; i < inventory.size(); i++) {
+
+            if (inventory.get(i).getProduct().getId()
+                    == productId) {
+
+                inventory.remove(i);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Removes every inventory item.
+     */
+    @Override
+    public synchronized void clearInventory() {
+        inventory.clear();
+    }
 }
